@@ -72,8 +72,13 @@ function emailHtml(array $email) {
         return '<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:' . $text . ';">' . nl2br($e($text_value)) . '</p>';
     };
 
+    // The logo's size goes in width and height too - Outlook on Windows ignores max-width and
+    // max-height on a picture and draws it as big as the file is
+    $logo_size = !empty($company['logo_path']) ? emailLogoSize($company['logo_path'], 220, 48) : null;
     $logo = !empty($company['logo_url']) && !empty($config_base_url)
-        ? '<img src="' . $e('https://' . $config_base_url . $company['logo_url']) . '" alt="' . $e($company_name) . '" style="display:block;max-height:48px;max-width:220px;border:0;">'
+        ? '<img src="' . $e('https://' . $config_base_url . $company['logo_url']) . '" alt="' . $e($company_name) . '"'
+            . ($logo_size ? ' width="' . $logo_size[0] . '" height="' . $logo_size[1] . '"' : '')
+            . ' style="display:block;' . ($logo_size ? 'width:' . $logo_size[0] . 'px;height:' . $logo_size[1] . 'px;' : '') . 'max-height:48px;max-width:220px;border:0;">'
         : '<div style="font-size:18px;font-weight:700;color:' . $text . ';">' . $e($company_name) . '</div>';
 
     $body = '';
@@ -212,6 +217,8 @@ function emailHtml(array $email) {
         . '<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>' . $e($email['title'] ?? '') . '</title></head>'
         . '<body style="margin:0;padding:0;background:#f1f3f5;' . $font . '">'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f1f3f5"><tr><td align="center" style="padding:20px 12px 28px;">'
+        // Outlook on Windows ignores max-width, so it gets a table 600 wide to hold the card - other mail programs skip it
+        . '<!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" align="center"><tr><td><![endif]-->'
         . ($marker !== '' ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;"><tr><td align="left">' . $marker . '</td></tr></table>' : '')
         . $preview
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid ' . $line . ';border-radius:10px;border-top:4px solid ' . $accent . ';">'
@@ -225,7 +232,23 @@ function emailHtml(array $email) {
         . '</table>'
         . (!empty($email['footnote']) || !empty($email['unsubscribe']) ? '<div style="max-width:600px;padding:12px 8px 0;font-size:11px;line-height:1.5;color:#8a9199;' . $font . '">'
             . $e($email['footnote'] ?? '') . (!empty($email['unsubscribe']) ? (!empty($email['footnote']) ? ' ' : '') . '<a href="' . $e($email['unsubscribe']) . '" style="color:#8a9199;text-decoration:underline;">Unsubscribe</a>' : '') . '</div>' : '')
+        . '<!--[if mso]></td></tr></table><![endif]-->'
         . '</td></tr></table></body></html>';
+}
+
+/**
+ * The size to draw the logo at - [width, height] in pixels, no bigger than
+ * $max_width by $max_height and never bigger than the picture itself, its
+ * shape kept - or null for a file whose size can't be read (an SVG, say),
+ * which is drawn as before.
+ */
+function emailLogoSize($path, $max_width, $max_height) {
+    $size = @getimagesize($path);
+    if (!$size || $size[0] < 1 || $size[1] < 1) {
+        return null;
+    }
+    $scale = min(1, $max_width / $size[0], $max_height / $size[1]);
+    return [max(1, (int) round($size[0] * $scale)), max(1, (int) round($size[1] * $scale))];
 }
 
 /** The mail settings, read once, as saved - cron scripts load their own copies, or none. */
