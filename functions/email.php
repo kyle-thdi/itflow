@@ -395,11 +395,33 @@ function emailMessageHtml($html) {
     // a million) on a pasted picture of 750 KB or more, whose data is that long, and the whole
     // message was lost
     return preg_replace_callback('/<(img|p)\b([^>]*)>/i', function ($m) {
+        if (strtolower($m[1]) === 'img') {
+            $m[2] = emailPictureAltBlank($m[2]);
+            $m[0] = '<' . $m[1] . $m[2] . '>';
+        }
         if (preg_match('/\sstyle\s*=/i', $m[2])) {
             return $m[0];
         }
         return '<' . $m[1] . ' style="' . (strtolower($m[1]) === 'img' ? 'max-width:100%;height:auto;' : 'margin:0 0 10px;') . '"' . $m[2] . '>';
     }, $html) ?? $html;
+}
+
+/*
+ * A picture's attributes with an alt HTML Purifier made up taken out - with none given, it
+ * writes the end of the picture's address there (a file name, ticket_attachment.php?..., or
+ * for a pasted picture the tail of its data, which can run to kilobytes), and a mail program
+ * that holds pictures back shows it in the picture's place. alt="" instead. An alt someone
+ * wrote is kept.
+ */
+function emailPictureAltBlank($attributes) {
+    if (!preg_match('/\ssrc\s*=\s*"([^"]*)"/i', $attributes, $src) || !preg_match('/\salt\s*=\s*"([^"]*)"/i', $attributes, $alt)) {
+        return $attributes;
+    }
+    $made_up = basename(html_entity_decode($src[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    if ($made_up === '' || html_entity_decode($alt[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') !== $made_up) {
+        return $attributes;
+    }
+    return str_replace($alt[0], ' alt=""', $attributes);
 }
 
 /*
