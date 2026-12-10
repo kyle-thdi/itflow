@@ -23,6 +23,13 @@ const EMAIL_TONES = ['primary' => '#0d6efd', 'success' => '#198754', 'warning' =
  */
 const EMAIL_REPLY_MARKER = '##- Please type your reply above this line -##';
 
+/*
+ * The widest a picture in a message is drawn, in pixels - inside the card's 536 and the
+ * earlier messages' box within it. Outlook on Windows ignores max-width, so the picture's
+ * own width and height say it (emailPictureFit()).
+ */
+const EMAIL_PICTURE_MAX_WIDTH = 500;
+
 /**
  * One email as HTML. $email, every value raw - it is escaped here, but for
  * message.html, which is HTML:
@@ -249,6 +256,32 @@ function emailLogoSize($path, $max_width, $max_height) {
     }
     $scale = min(1, $max_width / $size[0], $max_height / $size[1]);
     return [max(1, (int) round($size[0] * $scale)), max(1, (int) round($size[1] * $scale))];
+}
+
+/*
+ * A picture's <img> tag with the width and height to draw it at, for Outlook on Windows, which
+ * draws a picture at its own size whatever its style says. The width the writer gave it if any
+ * (a picture made smaller in the editor), else its own; no wider than EMAIL_PICTURE_MAX_WIDTH,
+ * its shape kept. max-width:100% and height:auto stay in its style, so a phone still shrinks it.
+ */
+function emailPictureFit($tag, $width, $height) {
+    $width = intval($width);
+    $height = intval($height);
+    if ($width < 1 || $height < 1) {
+        return $tag;
+    }
+    $draw = preg_match('/\swidth\s*=\s*(["\']?)(\d+)(?:px)?\1(?=[\s\/>])/i', $tag, $m) && intval($m[2]) > 0 ? intval($m[2]) : $width;
+    $draw = min($draw, EMAIL_PICTURE_MAX_WIDTH);
+    $draw_height = max(1, (int) round($draw * $height / $width));
+    $tag = preg_replace('/\s(?:width|height)\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag) ?? $tag;
+    if (preg_match('/\sstyle\s*=\s*(["\'])(.*?)\1/is', $tag, $s)) {
+        if (stripos($s[2], 'max-width') === false) {
+            $tag = str_replace($s[0], ' style=' . $s[1] . rtrim(trim($s[2]), ';') . ';max-width:100%;height:auto;' . $s[1], $tag);
+        }
+    } else {
+        $tag = preg_replace('/^<img\b/i', '<img style="max-width:100%;height:auto;"', $tag) ?? $tag;
+    }
+    return preg_replace('/^<img\b/i', '<img width="' . $draw . '" height="' . $draw_height . '"', $tag) ?? $tag;
 }
 
 /** The mail settings, read once, as saved - cron scripts load their own copies, or none. */
@@ -524,7 +557,8 @@ function emailReplyHasText($html) {
  * large picture's data runs out of PCRE's backtracking (emailMessageHtml()); a picture that isn't
  * one, or can't be saved, stays as it was. With $ticket ['id' => ticket id, 'internal' => bool]
  * the ticket's own pictures, kept as its files, go in too (ticketPicturesAsData()) - only those
- * its client can see, unless 'internal' (an email to agents).
+ * its client can see, unless 'internal' (an email to agents). Each picture gets the width and
+ * height to draw it at (emailPictureFit()).
  */
 function emailInlineImages($html, array $ticket = []) {
     $images = [];
@@ -559,7 +593,7 @@ function emailInlineImages($html, array $ticket = []) {
         }
         $cid = substr($hash, 0, 32) . '@itflow';
         $images[$cid] = ['path' => $path, 'name' => 'picture-' . substr($hash, 0, 8) . ".$ext", 'cid' => $cid];
-        return str_replace($m[0], ' src=' . $m[1] . 'cid:' . $cid . $m[1], $tag[0]);
+        return emailPictureFit(str_replace($m[0], ' src=' . $m[1] . 'cid:' . $cid . $m[1], $tag[0]), $info[0], $info[1]);
     }, $html);
     return $out === null ? [$html, []] : [$out, array_values($images)];
 }
